@@ -225,16 +225,39 @@ export function analyzeWithContextSense({ message, prevContext = null, preferred
   const explicitSwitch = detectLanguageSwitchRequest(message);
   const effectiveLanguage = explicitSwitch || (detectedLanguage !== 'en' ? detectedLanguage : preferredLanguage || 'en');
 
-  let intent = prevContext?.intent || 'general';
-  let topic = prevContext?.topic || 'General Conversation';
-  let confidence = prevContext?.intent ? 0.72 : 0.58;
+  // Classify each new message independently first. Reusing the previous intent
+  // unconditionally caused unrelated questions to remain stuck in the booking flow.
+  let intent = 'general';
+  let topic = 'General Conversation';
+  let confidence = 0.58;
+  const matchedRule = INTENT_RULES.find((rule) => rule.patterns.some((re) => re.test(message)));
 
-  for (const rule of INTENT_RULES) {
-    if (rule.patterns.some((re) => re.test(message))) {
-      intent = rule.intent;
-      topic = rule.topic;
-      confidence = 0.91;
-      break;
+  if (matchedRule) {
+    intent = matchedRule.intent;
+    topic = matchedRule.topic;
+    confidence = 0.91;
+  } else {
+    // Keep a pending workflow only when this turn plausibly supplies a missing
+    // detail or confirms the immediately preceding request.
+    const previousIntent = prevContext?.intent;
+    const isShortConfirmation = /^(yes|yeah|yep|ok|okay|sure|please|അതെ|అవును|हाँ|ஆம்|ಹೌದು|അതെ)$/i.test(message.trim());
+    const suppliesBookingDetail =
+      /\b(dental|dentist|general medicine|pediatrics|cardiology|orthopedics|dermatology|eye care|today|tomorrow|morning|afternoon|evening|next week|next monday|next tuesday|next wednesday|next thursday|next friday|next saturday|next sunday)\b/i.test(message) ||
+      /\b\d{1,2}(?::\d{2})?\s?(?:am|pm)\b/i.test(message) ||
+      /\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b/.test(message) ||
+      /ఉదయం|మధ్యాహ్నం|సాయంత్రం|రేపు|ఈరోజు|అవును|हाँ|कल|आज|ஆம்|நாளை|ಇಂದು|ನಾಳೆ|ഇന്ന്|നാളെ/.test(message);
+    const suppliesComplaintDetail =
+      /\b[A-Z]{2,4}-\d{3,8}\b|\b#?\d{5,10}\b/.test(message) ||
+      /\b(refund|replacement|redelivery|priority|order|invoice)\b/i.test(message);
+
+    if (previousIntent === 'booking' && (suppliesBookingDetail || isShortConfirmation)) {
+      intent = 'booking';
+      topic = 'Appointment & Scheduling';
+      confidence = 0.76;
+    } else if (previousIntent === 'complaint' && (suppliesComplaintDetail || isShortConfirmation)) {
+      intent = 'complaint';
+      topic = 'Support & Resolution';
+      confidence = 0.76;
     }
   }
 
@@ -504,14 +527,14 @@ export function buildDemoReply({ message, analysis, simpleMode = false }) {
 
   // Default helpful response in Demo Mode
   const pendingNote = unresolved.length > 0 ? ` To help further, I still need: ${unresolved.join(', ')}.` : '';
-  const defaultEn = `YAPLY Demo Mode heard you clearly (Intent: ${intent.replace('_', ' ')}).${pendingNote} Ask me to book an appointment, resolve a complaint, explain a topic, or switch languages anytime — or connect an AI API key in server .env for live LLM answers.`;
+  const defaultEn = `I understood: "${message}".${pendingNote} What would you like to do next?`;
   const defaultLocalized = {
-    te: `YAPLY డెమో మోడ్ మీ మాటను అర్థం చేసుకుంది ("${message}"). నేను అపాయింట్మెంట్ బుకింగ్, ఫిర్యాదులు, అనువాదం లేదా భాష మార్పులో సహాయం చేయగలను.`,
-    hi: `YAPLY डेमो मोड ने आपका संदेश समझ लिया ("${message}")। आप अपॉइंटमेंट बुकिंग, शिकायत, या भाषा बदलने के लिए पूछ सकते हैं।`,
-    ta: `YAPLY டெமோ பயன்முறை உங்கள் செய்தியைப் புரிந்துகொண்டது ("${message}"). முன்பதிவு, உதவி அல்லது மொழி மாற்றத்திற்கு கேளுங்கள்.`,
-    kn: `YAPLY ಡೆಮೊ ಮೋಡ್ ನಿಮ್ಮ ಸಂದೇಶವನ್ನು ಅರ್ಥಮಾಡಿಕೊಂಡಿದೆ ("${message}"). ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ ಅಥವಾ ಸಹಾಯಕ್ಕಾಗಿ ಕೇಳಿ.`,
-    ml: `YAPLY ഡെമോ മോഡ് നിങ്ങളുടെ സന്ദേശം മനസ്സിലാക്കി ("${message}"). അപ്പോയിന്റ്മെന്റ് അല്ലെങ്കിൽ സഹായത്തിനായി ചോദിക്കാം.`,
-    bn: `YAPLY ডেমো মোড আপনার বার্তাটি বুঝতে পেরেছে ("${message}")। অ্যাপয়েন্টমেন্ট বা সহায়তার জন্য জিজ্ঞাসা করুন।`,
+    te: `మీ సందేశాన్ని అర్థం చేసుకున్నాను: "${message}". మీకు తర్వాత ఏ విషయంలో సహాయం కావాలి?`,
+    hi: `मैंने आपका संदेश समझ लिया: "${message}"। अब आप किस बारे में मदद चाहते हैं?`,
+    ta: `உங்கள் செய்தியைப் புரிந்துகொண்டேன்: "${message}". அடுத்து எதில் உதவ வேண்டும்?`,
+    kn: `ನಿಮ್ಮ ಸಂದೇಶ ಅರ್ಥವಾಗಿದೆ: "${message}". ಮುಂದೇನು ಸಹಾಯ ಬೇಕು?`,
+    ml: `നിങ്ങളുടെ സന്ദേശം മനസ്സിലാക്കി: "${message}". ഇനി എന്തിൽ സഹായിക്കണം?`,
+    bn: `আপনার বার্তাটি বুঝেছি: "${message}"। এরপর কীভাবে সাহায্য করতে পারি?`,
   }[lang];
 
   return {
