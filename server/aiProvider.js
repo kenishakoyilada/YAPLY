@@ -22,6 +22,9 @@ function buildSystemPrompt(analysis, simpleMode) {
     `Always respond in ${langName} (preserve meaning and context, never translate literally word-for-word).`,
     simpleMode ? 'Use simple, short, clear sentences suitable for accessibility simple-language mode.' : 'Keep replies natural, concise, helpful, and easy to speak aloud.',
     `Current ContextSense state: intent=${analysis.intent}, topic=${analysis.topic}, known_entities=${JSON.stringify(analysis.entities)}, unresolved=${JSON.stringify(analysis.unresolved)}.`,
+    'Follow the user\'s latest message and explicit request. Do not assume the user wants an appointment, booking, or any fixed workflow unless they clearly ask for it.',
+    'Re-evaluate intent on every turn. Use prior context only when the latest message is clearly a follow-up or supplies a missing detail; otherwise answer the new request directly.',
+    'Never steer unrelated conversations toward appointments, bookings, or scheduling. Ask only relevant clarifying questions.',
     'Never ask the user to repeat details already in known_entities. Do not invent facts when details are unclear—ask a short clarifying question instead.',
     'Return ONLY JSON with keys: {"reply": string, "englishTranslation": string}. Set englishTranslation to "" if reply is already in English.',
   ].join('\n');
