@@ -436,16 +436,21 @@ app.get('/api/insights', (req, res) => {
   });
 });
 
-// Serve built frontend in production
+// Serve built frontend in production (local standalone server only)
+const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 const distDir = path.join(__dirname, '..', 'dist');
-if (fs.existsSync(distDir)) {
+if (!isServerless && fs.existsSync(distDir)) {
   app.use(express.static(distDir));
   app.get('*', (_req, res) => {
     res.sendFile(path.join(distDir, 'index.html'));
   });
 }
 
-app.listen(PORT, () => {
-  const ai = getAiStatus();
-  console.log(`YAPLY API running on http://localhost:${PORT} (AI mode: ${ai.mode} / ${ai.provider})`);
-});
+if (!isServerless) {
+  app.listen(PORT, () => {
+    const ai = getAiStatus();
+    console.log(`YAPLY API running on http://localhost:${PORT} (AI mode: ${ai.mode} / ${ai.provider})`);
+  });
+}
+
+export default app;
