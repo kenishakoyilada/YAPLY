@@ -1,5 +1,7 @@
 # YAPLY – Say It. YAPLY Gets It.
 
+**Live Deployment:** https://yaply-peach.vercel.app
+
 YAPLY is a next-generation multilingual AI voice and conversational intelligence platform that combines browser-native speech recognition, natural language understanding (**ContextSense**), multilingual communication, and text-to-speech playback in a single futuristic SaaS interface.
 
 ## Problem Statement
@@ -26,7 +28,7 @@ YAPLY solves these challenges with:
 
 - **Frontend**: React 18, TypeScript, Vite, React Router, Tailwind CSS, Framer Motion, Recharts, Lucide Icons
 - **Backend**: Node.js, Express.js, JWT (`jsonwebtoken`), `bcryptjs`, `zod`
-- **Database**: Zero-config persistent JSON store (`server/data/db.json`) auto-seeded with clearly labeled demo records
+- **Database**: Supabase PostgreSQL (`supabase/schema.sql`, auto-enabled when `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` are set) with automatic local JSON fallback (`server/data/db.json`)
 - **AI Providers (Server-Side Only)**: Google Gemini API, OpenAI API, or Anthropic Claude API — plus local ContextSense Demo Mode fallback
 
 ## Quick Start

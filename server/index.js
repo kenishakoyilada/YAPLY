@@ -7,7 +7,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { readDb, writeDb, newId } from './db.js';
+import { newId } from './db.js';
 import {
   SUPPORTED_LANGUAGES,
   analyzeWithContextSense,
@@ -15,7 +15,16 @@ import {
   demoTranslate,
 } from './contextSense.js';
 import { getAiStatus, generateAiReply, translateText } from './aiProvider.js';
-import { isSupabaseConfigured } from './supabase.js';
+import {
+  getDatabaseKind,
+  findUserByEmail,
+  createUser,
+  listConversations,
+  getConversationById,
+  saveConversation,
+  deleteConversationById,
+  clearAllConversations,
+} from './store.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -57,7 +66,7 @@ app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
     service: 'YAPLY API',
-    database: isSupabaseConfigured ? 'supabase' : 'local-json',
+    database: getDatabaseKind(),
     aiMode: ai.mode,
     aiProvider: ai.provider,
     aiModel: ai.model,
@@ -85,9 +94,9 @@ app.post('/api/auth/register', async (req, res) => {
   }
   const { name, email, password } = parsed.data;
   const normalizedEmail = email.toLowerCase();
-  const db = readDb();
+  const existing = await findUserByEmail(normalizedEmail);
 
-  if (db.users.some((u) => u.email === normalizedEmail)) {
+  if (existing) {
     return res.status(409).json({ error: 'An account with this email already exists.' });
   }
 
@@ -99,8 +108,7 @@ app.post('/api/auth/register', async (req, res) => {
     passwordHash,
     createdAt: new Date().toISOString(),
   };
-  db.users.push(user);
-  writeDb(db);
+  await createUser(user);
 
   const token = jwt.sign({ userId: user.id, email: user.email, name: user.name }, JWT_SECRET, { expiresIn: '7d' });
   res.status(201).json({ token, user: { id: user.id, name: user.name, email: user.email } });
@@ -112,8 +120,7 @@ app.post('/api/auth/login', async (req, res) => {
     return res.status(400).json({ error: 'Please enter a valid email and password.' });
   }
   const { email, password } = parsed.data;
-  const db = readDb();
-  const user = db.users.find((u) => u.email === email.toLowerCase());
+  const user = await findUserByEmail(email.toLowerCase());
   if (!user) return res.status(401).json({ error: 'Invalid email or password.' });
 
   const match = await bcrypt.compare(password, user.passwordHash);
@@ -160,9 +167,8 @@ app.post('/api/chat', async (req, res) => {
   } = parsed.data;
 
   const authUser = readAuthUser(req);
-  const db = readDb();
 
-  let convo = conversationId ? db.conversations.find((c) => c.id === conversationId) : null;
+  let convo = conversationId ? await getConversationById(conversationId) : null;
   const prevContext = convo?.contextState || clientContext || null;
   const prevHistory = convo?.messages || clientHistory || [];
 
@@ -239,7 +245,6 @@ app.post('/api/chat', async (req, res) => {
       contextState: nextContext,
       messages: [userMsg, assistantMsg],
     };
-    db.conversations.unshift(convo);
   } else {
     convo.mode = mode;
     convo.language = analysis.effectiveLanguage;
@@ -254,7 +259,7 @@ app.post('/api/chat', async (req, res) => {
     convo.messages.push(userMsg, assistantMsg);
   }
 
-  writeDb(db);
+  await saveConversation(convo);
 
   res.json({
     conversationId: convo.id,
@@ -286,14 +291,11 @@ app.post('/api/translate', async (req, res) => {
 });
 
 // Conversation history endpoints
-app.get('/api/conversations', (req, res) => {
-  const db = readDb();
+app.get('/api/conversations', async (req, res) => {
   const { q = '', language = 'all', mode = 'all' } = req.query;
   const query = String(q).toLowerCase().trim();
 
-  let list = [...db.conversations].sort(
-    (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
-  );
+  let list = await listConversations();
 
   if (language !== 'all') {
     list = list.filter((c) => c.language === language || c.detectedLanguage === language);
@@ -314,51 +316,43 @@ app.get('/api/conversations', (req, res) => {
   res.json({ conversations: list });
 });
 
-app.get('/api/conversations/:id', (req, res) => {
-  const db = readDb();
-  const convo = db.conversations.find((c) => c.id === req.params.id);
+app.get('/api/conversations/:id', async (req, res) => {
+  const convo = await getConversationById(req.params.id);
   if (!convo) return res.status(404).json({ error: 'Conversation not found.' });
   res.json({ conversation: convo });
 });
 
-app.post('/api/conversations/:id/feedback', (req, res) => {
+app.post('/api/conversations/:id/feedback', async (req, res) => {
   const schema = z.object({ rating: z.number().int().min(1).max(5) });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'Rating must be between 1 and 5.' });
 
-  const db = readDb();
-  const convo = db.conversations.find((c) => c.id === req.params.id);
+  const convo = await getConversationById(req.params.id);
   if (!convo) return res.status(404).json({ error: 'Conversation not found.' });
 
   convo.feedback = parsed.data.rating;
   convo.updatedAt = new Date().toISOString();
-  writeDb(db);
+  await saveConversation(convo);
   res.json({ ok: true, feedback: convo.feedback });
 });
 
-app.delete('/api/conversations/:id', (req, res) => {
-  const db = readDb();
-  const before = db.conversations.length;
-  db.conversations = db.conversations.filter((c) => c.id !== req.params.id);
-  if (db.conversations.length === before) {
+app.delete('/api/conversations/:id', async (req, res) => {
+  const deleted = await deleteConversationById(req.params.id);
+  if (!deleted) {
     return res.status(404).json({ error: 'Conversation not found.' });
   }
-  writeDb(db);
   res.json({ ok: true });
 });
 
-app.delete('/api/conversations', (_req, res) => {
-  const db = readDb();
-  db.conversations = [];
-  writeDb(db);
+app.delete('/api/conversations', async (_req, res) => {
+  await clearAllConversations();
   res.json({ ok: true });
 });
 
 // Insights dashboard aggregation
-app.get('/api/insights', (req, res) => {
-  const db = readDb();
+app.get('/api/insights', async (req, res) => {
   const { days = 'all', language = 'all' } = req.query;
-  let list = [...db.conversations];
+  let list = await listConversations();
 
   if (days !== 'all') {
     const numDays = Number(days);
