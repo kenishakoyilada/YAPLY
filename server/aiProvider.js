@@ -3,7 +3,7 @@ import { LANG_MAP, buildDemoReply, demoTranslate } from './contextSense.js';
 export function getAiStatus() {
   const explicit = (process.env.AI_PROVIDER || '').toLowerCase();
   if ((explicit === 'gemini' || (!explicit && process.env.GEMINI_API_KEY)) && process.env.GEMINI_API_KEY) {
-    return { mode: 'live', provider: 'gemini', model: process.env.GEMINI_MODEL || 'gemini-2.0-flash' };
+    return { mode: 'live', provider: 'gemini', model: process.env.GEMINI_MODEL || 'gemini-2.5-flash' };
   }
   if ((explicit === 'openai' || (!explicit && process.env.OPENAI_API_KEY)) && process.env.OPENAI_API_KEY) {
     return { mode: 'live', provider: 'openai', model: process.env.OPENAI_MODEL || 'gpt-4o-mini' };
@@ -43,6 +43,40 @@ function parseJsonReply(rawText) {
   return { text: String(rawText).trim(), translation: '' };
 }
 
+async function callGeminiWithFallback({ preferredModel, apiKey, body }) {
+  const candidates = Array.from(
+    new Set([preferredModel, 'gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash-lite'])
+  ).filter(Boolean);
+
+  let lastError = null;
+  for (const model of candidates) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify(body),
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      return { raw, model };
+    }
+
+    const status = res.status;
+    lastError = new Error(`Gemini HTTP ${status} (${model})`);
+    // Retry on deprecated/missing model (404) or transient overload (429/503)
+    if (status === 404 || status === 429 || status === 503) {
+      continue;
+    }
+    throw lastError;
+  }
+  throw lastError || new Error('Gemini request failed');
+}
+
 export async function generateAiReply({ message, history = [], analysis, simpleMode = false }) {
   const status = getAiStatus();
   if (status.mode === 'demo') {
@@ -58,30 +92,21 @@ export async function generateAiReply({ message, history = [], analysis, simpleM
 
   try {
     if (status.provider === 'gemini') {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${status.model}:generateContent?key=${process.env.GEMINI_API_KEY}`;
       const contents = recentHistory.map((h) => ({
         role: h.role === 'assistant' ? 'model' : 'user',
         parts: [{ text: h.content }],
       }));
       contents.push({ role: 'user', parts: [{ text: message }] });
 
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const { raw } = await callGeminiWithFallback({
+        preferredModel: status.model,
+        apiKey: process.env.GEMINI_API_KEY,
+        body: {
           systemInstruction: { parts: [{ text: systemPrompt }] },
           contents,
           generationConfig: { temperature: 0.4, maxOutputTokens: 500 },
-        }),
+        },
       });
-      if (!res.ok) {
-        const hint = res.status === 401 || res.status === 403
-          ? ' (Check that GEMINI_API_KEY is a valid Google AI Studio key starting with "AIza...")'
-          : '';
-        throw new Error(`Gemini HTTP ${res.status}${hint}`);
-      }
-      const data = await res.json();
-      const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
       return { ...parseJsonReply(raw), mode: 'live', provider: 'gemini' };
     }
 
@@ -154,24 +179,15 @@ export async function translateText({ text, targetLanguage }) {
 
   try {
     if (status.provider === 'gemini') {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${status.model}:generateContent?key=${process.env.GEMINI_API_KEY}`;
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const { raw } = await callGeminiWithFallback({
+        preferredModel: status.model,
+        apiKey: process.env.GEMINI_API_KEY,
+        body: {
           contents: [{ role: 'user', parts: [{ text: prompt }] }],
           generationConfig: { temperature: 0.2, maxOutputTokens: 400 },
-        }),
+        },
       });
-      if (!res.ok) {
-        const hint = res.status === 401 || res.status === 403
-          ? ' (Check that GEMINI_API_KEY is a valid Google AI Studio key starting with "AIza...")'
-          : '';
-        throw new Error(`Gemini HTTP ${res.status}${hint}`);
-      }
-      const data = await res.json();
-      const translatedText = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
-      return { translatedText, targetLanguage, mode: 'live', provider: 'gemini' };
+      return { translatedText: raw.trim(), targetLanguage, mode: 'live', provider: 'gemini' };
     }
     if (status.provider === 'openai') {
       const res = await fetch('https://api.openai.com/v1/chat/completions', {
