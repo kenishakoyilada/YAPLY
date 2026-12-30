@@ -1,18 +1,28 @@
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '';
-const supabaseKey =
+const rawUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim().replace(/^["']|["']$/g, '');
+const rawKey = (
   process.env.SUPABASE_SERVICE_ROLE_KEY ||
   process.env.SUPABASE_SECRET_KEY ||
-  '';
+  ''
+).trim().replace(/^["']|["']$/g, '');
 
-export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseKey);
+const isValidHttpUrl = /^https?:\/\/.+/i.test(rawUrl);
 
-export const supabase = isSupabaseConfigured
-  ? createClient(supabaseUrl, supabaseKey, {
+export const isSupabaseConfigured = Boolean(isValidHttpUrl && rawKey);
+
+let client = null;
+if (isSupabaseConfigured) {
+  try {
+    client = createClient(rawUrl, rawKey, {
       auth: { persistSession: false, autoRefreshToken: false },
-    })
-  : null;
+    });
+  } catch (err) {
+    console.error('[YAPLY Supabase] Invalid client configuration:', err?.message || err);
+  }
+}
+
+export const supabase = client;
 
 export function rowToConversation(row) {
   if (!row) return null;
