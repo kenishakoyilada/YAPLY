@@ -494,21 +494,15 @@ export function buildDemoReply({ message, analysis, simpleMode = false }) {
     return { text: `${langPrefix}${text}`, translation: lang === 'en' ? '' : 'Try checking browser permissions or resetting your password. What exact error message appears?' };
   }
 
-  // Education
-  if (intent === 'education') {
-    if (entities.subject === 'Photosynthesis') {
-      const text = {
-        en: 'Photosynthesis is how plants make their own food using sunlight, water, and carbon dioxide. As a bonus, they release oxygen that we breathe.',
-        te: 'కిరణజన్య సంయోగక్రియ అంటే మొక్కలు సూర్యకాంతి, నీరు మరియు కార్బన్ డయాక్సైడ్‌ను ఉపయోగించి ఆహారం తయారు చేసుకునే ప్రక్రియ. ఈ ప్రక్రియలో ఆక్సిజన్ విడుదల అవుతుంది.',
-        hi: 'प्रकाश संश्लेषण वह प्रक्रिया है जिसमें पौधे धूप, पानी और कार्बन डाइऑक्साइड से अपना भोजन बनाते हैं और ऑक्सीजन छोड़ते हैं।',
-        ta: 'ஒளிச்சேர்க்கை என்பது தாவரங்கள் சூரிய ஒளி, நீர் மற்றும் கார்பன் டை ஆக்சைடைப் பயன்படுத்தி உணவு தயாரிக்கும் செயல்முறை; இது ஆக்ஸிஜனை வெளியிடுகிறது.',
-      }[lang] || 'Photosynthesis is how plants turn sunlight, water, and carbon dioxide into food and oxygen.';
-      return { text: `${langPrefix}${text}`, translation: lang === 'en' ? '' : 'Photosynthesis is how plants make food using sunlight, water, and carbon dioxide, releasing oxygen.' };
-    }
-    return {
-      text: `${langPrefix}Happy to explain clearly${simpleMode ? ' in simple steps' : ''}! Which concept or topic would you like to learn about?`,
-      translation: '',
-    };
+  // Education (only handle photosynthesis here; let the smart Q&A matcher below answer other topics!)
+  if (intent === 'education' && entities.subject === 'Photosynthesis') {
+    const text = {
+      en: 'Photosynthesis is how plants make their own food using sunlight, water, and carbon dioxide. As a bonus, they release oxygen that we breathe.',
+      te: 'కిరణజన్య సంయోగక్రియ అంటే మొక్కలు సూర్యకాంతి, నీరు మరియు కార్బన్ డయాక్సైడ్‌ను ఉపయోగించి ఆహారం తయారు చేసుకునే ప్రక్రియ. ఈ ప్రక్రియలో ఆక్సిజన్ విడుదల అవుతుంది.',
+      hi: 'प्रकाश संश्लेषण वह प्रक्रिया है जिसमें पौधे धूप, पानी और कार्बन डाइऑक्साइड से अपना भोजन बनाते हैं और ऑक्सीजन छोड़ते हैं।',
+      ta: 'ஒளிச்சேர்க்கை என்பது தாவரங்கள் சூரிய ஒளி, நீர் மற்றும் கார்பன் டை ஆக்சைடைப் பயன்படுத்தி உணவு தயாரிக்கும் செயல்முறை; இது ஆக்ஸிஜனை வெளியிடுகிறது.',
+    }[lang] || 'Photosynthesis is how plants turn sunlight, water, and carbon dioxide into food and oxygen.';
+    return { text: `${langPrefix}${text}`, translation: lang === 'en' ? '' : 'Photosynthesis is how plants make food using sunlight, water, and carbon dioxide, releasing oxygen.' };
   }
 
   // Feedback
@@ -525,16 +519,129 @@ export function buildDemoReply({ message, analysis, simpleMode = false }) {
     return { text: `${langPrefix}${text}`, translation: lang === 'en' ? '' : 'Thank you for sharing your feedback!' };
   }
 
-  // Default helpful response in Demo Mode
-  const pendingNote = unresolved.length > 0 ? ` To help further, I still need: ${unresolved.join(', ')}.` : '';
-  const defaultEn = `I understood: "${message}".${pendingNote} What would you like to do next?`;
+  // Smart local Q&A matcher for Demo Mode so every question gets a relevant answer
+  const lower = String(message).trim().toLowerCase();
+
+  // 1. Safe basic arithmetic solver (no eval)
+  const mathMatch = lower.match(/(?:what is|calculate|solve|compute)?\s*(-?\d+(?:\.\d+)?)\s*([+\-*/x×÷])\s*(-?\d+(?:\.\d+)?)/i);
+  if (mathMatch) {
+    const a = Number(mathMatch[1]);
+    const op = mathMatch[2];
+    const b = Number(mathMatch[3]);
+    let ans = null;
+    if (op === '+') ans = a + b;
+    else if (op === '-') ans = a - b;
+    else if (op === '*' || op === 'x' || op === '×') ans = a * b;
+    else if ((op === '/' || op === '÷') && b !== 0) ans = Number((a / b).toFixed(4));
+    if (ans !== null && Number.isFinite(ans)) {
+      return {
+        text: `${langPrefix}${a} ${op} ${b} = ${ans}.`,
+        translation: '',
+      };
+    }
+  }
+
+  // 2. Greetings & conversational openers
+  if (/^(hi|hello|hey|hii+|good morning|good afternoon|good evening|namaste|yo)\b[!. ]*$/i.test(lower) || /నమస్కారం|नमस्ते|வணக்கம்|ನಮಸ್ಕಾರ|നമസ്കാരം|নমস্কার/.test(message)) {
+    const greet = {
+      en: 'Hello! I am YAPLY. Ask me anything — a question, a translation, a calculation, or help booking an appointment.',
+      te: 'నమస్కారం! నేను YAPLY. ఏదైనా ప్రశ్న అడగండి, అనువాదం చేయించండి లేదా అపాయింట్మెంట్ బుక్ చేసుకోండి.',
+      hi: 'नमस्ते! मैं YAPLY हूँ। आप कोई भी सवाल पूछ सकते हैं, अनुवाद करवा सकते हैं या अपॉइंटमेंट बुक कर सकते हैं।',
+      ta: 'வணக்கம்! நான் YAPLY. எந்த கேள்வியும் கேளுங்கள், மொழிபெயர்ப்பு அல்லது முன்பதிவுக்கு உதவுகிறேன்.',
+      kn: 'ನಮಸ್ಕಾರ! ನಾನು YAPLY. ಯಾವುದೇ ಪ್ರಶ್ನೆ ಕೇಳಿ, ನಾನು ಸಹಾಯ ಮಾಡುತ್ತೇನೆ.',
+      ml: 'നമസ്കാരം! ഞാൻ YAPLY. ഏത് ചോദ്യവും ചോദിക്കൂ, ഞാൻ സഹായിക്കാം.',
+      bn: 'নমস্কার! আমি YAPLY। যেকোনো প্রশ্ন করুন, আমি সাহায্য করতে পারি।',
+    }[lang] || 'Hello! I am YAPLY. How can I help you today?';
+    return { text: `${langPrefix}${greet}`, translation: lang === 'en' ? '' : 'Hello! I am YAPLY. How can I help you today?' };
+  }
+
+  // 3. Identity & small talk
+  if (/\b(how are you|how r u|how's it going|what's up)\b/i.test(lower)) {
+    return {
+      text: `${langPrefix}I am doing great and ready to help! What question or task can I help you with today?`,
+      translation: '',
+    };
+  }
+  if (/\b(who are you|what is yaply|what are you|your name|what can you do)\b/i.test(lower)) {
+    return {
+      text: `${langPrefix}I am YAPLY — a multilingual AI voice and conversational intelligence assistant. I can answer questions, remember context across turns, translate between English, Telugu, Hindi, Tamil, Kannada, Malayalam, and Bengali, and speak replies aloud.`,
+      translation: '',
+    };
+  }
+
+  // 4. Current date / time / day
+  if (/\b(what time|current time|time now|tell me the time)\b/i.test(lower)) {
+    const now = new Date();
+    return {
+      text: `${langPrefix}The current server time is ${now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })} (${now.toUTCString().slice(17, 25)} UTC).`,
+      translation: '',
+    };
+  }
+  if (/\b(today'?s date|what date|what day is it|current date)\b/i.test(lower)) {
+    const now = new Date();
+    return {
+      text: `${langPrefix}Today is ${now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}.`,
+      translation: '',
+    };
+  }
+
+  // 5. Relevant knowledge Q&A topics
+  const KNOWLEDGE = [
+    { re: /\b(artificial intelligence|what is ai|machine learning|ml\b)\b/i, a: 'Artificial Intelligence (AI) is the field of building systems that can understand language, recognize patterns, learn from data, and make decisions — like voice assistants, translation tools, and recommendation engines.' },
+    { re: /\b(prime minister of india|pm of india)\b/i, a: 'Narendra Modi has served as the Prime Minister of India since May 2014.' },
+    { re: /\b(capital of india)\b/i, a: 'The capital of India is New Delhi.' },
+    { re: /\b(capital of france)\b/i, a: 'The capital of France is Paris.' },
+    { re: /\b(capital of japan)\b/i, a: 'The capital of Japan is Tokyo.' },
+    { re: /\b(capital of usa|capital of united states)\b/i, a: 'The capital of the United States is Washington, D.C.' },
+    { re: /\b(react|reactjs)\b/i, a: 'React is a popular JavaScript library created by Meta for building interactive user interfaces using reusable components and a virtual DOM.' },
+    { re: /\b(javascript|js\b)\b/i, a: 'JavaScript is the primary programming language of the web, used to add interactivity to websites and build full-stack servers with Node.js.' },
+    { re: /\b(typescript|ts\b)\b/i, a: 'TypeScript is a typed superset of JavaScript that catches bugs earlier at compile time and improves editor autocomplete and maintainability.' },
+    { re: /\b(python)\b/i, a: 'Python is a readable, versatile programming language widely used for AI, data science, automation, and web backends.' },
+    { re: /\b(html|css)\b/i, a: 'HTML defines the structure and content of a webpage, while CSS controls its layout, colors, spacing, typography, and responsive styling.' },
+    { re: /\b(api\b|rest api)\b/i, a: 'An API (Application Programming Interface) lets two software systems communicate over structured requests and responses — for example, YAPLY’s React frontend calling its Express backend at /api/chat.' },
+    { re: /\b(sql|database|supabase|postgres|postgresql)\b/i, a: 'SQL databases like PostgreSQL (used by Supabase) store structured data in tables with relationships, constraints, and indexes so apps can query and persist data reliably.' },
+    { re: /\b(gravity)\b/i, a: 'Gravity is the attractive force between objects with mass. It keeps planets orbiting the Sun and pulls objects toward Earth.' },
+    { re: /\b(water cycle)\b/i, a: 'The water cycle describes how water continuously moves through evaporation (liquid to vapor), condensation (clouds), precipitation (rain/snow), and collection back into rivers and oceans.' },
+    { re: /\b(solar system|planets)\b/i, a: 'Our solar system has 8 planets orbiting the Sun: Mercury, Venus, Earth, Mars, Jupiter, Saturn, Uranus, and Neptune.' },
+    { re: /\b(photosynthesis)\b/i, a: 'Photosynthesis is how plants turn sunlight, water, and carbon dioxide into glucose (food) while releasing oxygen.' },
+    { re: /\b(dna\b)\b/i, a: 'DNA (deoxyribonucleic acid) is the molecule that carries the genetic instructions for the growth, development, and functioning of all living organisms.' },
+    { re: /\b(joke|make me laugh|funny)\b/i, a: 'Why do programmers prefer dark mode? Because light attracts bugs!' },
+    { re: /\b(weather|rain|temperature)\b/i, a: 'I do not have live weather sensor access in Demo Mode. If you share your city, I can explain typical seasonal tips or you can connect a live AI/weather API key.' },
+    { re: /\b(study tip|how to study|exam|focus)\b/i, a: 'Try active recall (quiz yourself without notes), spaced repetition, and 25-minute Pomodoro focus blocks with 5-minute breaks.' },
+    { re: /\b(interview tip|resume|job)\b/i, a: 'Keep your resume concise with measurable impact, tailor it to the job description, and answer behavioral questions using the STAR method (Situation, Task, Action, Result).' },
+    { re: /\b(sleep|health|hydration|water|stress)\b/i, a: 'Core wellness basics include 7–9 hours of sleep, steady hydration, regular movement, and short breathing breaks for stress. For personal medical advice, always consult a qualified clinician.' },
+    { re: /\b(cloud computing|vercel|hosting|deploy)\b/i, a: 'Cloud hosting runs your frontend and API on remote servers so users can access it anywhere. Platforms like Vercel automatically build and deploy your site whenever you push to GitHub.' },
+  ];
+
+  for (const item of KNOWLEDGE) {
+    if (item.re.test(lower)) {
+      return {
+        text: `${langPrefix}${simpleMode ? item.a.split('. ')[0] + '.' : item.a}`,
+        translation: '',
+      };
+    }
+  }
+
+  // 6. Tailored response for any other question (never repeats the exact same generic boilerplate)
+  const cleanTopic = message.replace(/[?.!]+$/g, '').trim();
+  const isQuestion = message.includes('?') || /^(who|what|when|where|why|how|can|is|are|do|does|tell me|explain|define|list|give)\b/i.test(lower);
+  const pendingNote = unresolved.length > 0 ? ` To complete this request, I still need: ${unresolved.join(', ')}.` : '';
+
+  if (isQuestion && lang === 'en') {
+    return {
+      text: `${langPrefix}Good question about "${cleanTopic}". Right now I am running on YAPLY's local ContextSense engine (not a live LLM), so I don't have full open-web knowledge for that exact query yet.${pendingNote} Connect a valid Google AI Studio GEMINI_API_KEY (starts with "AIza...") in .env to get deep, real-time answers to any question.`,
+      translation: '',
+    };
+  }
+
+  const defaultEn = `I noted "${cleanTopic}" (Intent: ${intent.replace('_', ' ')}).${pendingNote} Would you like to ask a specific question, add more details, or switch languages? (Running local ContextSense — add a valid AIza Gemini API key for full live LLM responses.)`;
   const defaultLocalized = {
-    te: `మీ సందేశాన్ని అర్థం చేసుకున్నాను: "${message}". మీకు తర్వాత ఏ విషయంలో సహాయం కావాలి?`,
-    hi: `मैंने आपका संदेश समझ लिया: "${message}"। अब आप किस बारे में मदद चाहते हैं?`,
-    ta: `உங்கள் செய்தியைப் புரிந்துகொண்டேன்: "${message}". அடுத்து எதில் உதவ வேண்டும்?`,
-    kn: `ನಿಮ್ಮ ಸಂದೇಶ ಅರ್ಥವಾಗಿದೆ: "${message}". ಮುಂದೇನು ಸಹಾಯ ಬೇಕು?`,
-    ml: `നിങ്ങളുടെ സന്ദേശം മനസ്സിലാക്കി: "${message}". ഇനി എന്തിൽ സഹായിക്കണം?`,
-    bn: `আপনার বার্তাটি বুঝেছি: "${message}"। এরপর কীভাবে সাহায্য করতে পারি?`,
+    te: `మీరు "${cleanTopic}" గురించి అడిగారు. ప్రస్తుతం YAPLY లోకల్ ContextSense మోడ్‌లో ఉంది — పూర్తి లైవ్ AI సమాధానాల కోసం సరైన Google AI Studio GEMINI_API_KEY ("AIza...") ను .env లో జోడించండి.`,
+    hi: `आपने "${cleanTopic}" के बारे में पूछा। अभी YAPLY लोकल ContextSense मोड में है — पूर्ण लाइव AI उत्तरों के लिए .env में सही GEMINI_API_KEY ("AIza...") जोड़ें।`,
+    ta: `"${cleanTopic}" குறித்து கேட்டீர்கள். தற்போது YAPLY உள்ளூர் ContextSense பயன்முறையில் உள்ளது — முழுமையான AI பதில்களுக்கு சரியான GEMINI_API_KEY ("AIza...") ஐ .env இல் சேர்க்கவும்.`,
+    kn: `"${cleanTopic}" ಬಗ್ಗೆ ಕೇಳಿದ್ದೀರಿ. ಪೂರ್ಣ ಲೈವ್ AI ಉತ್ತರಗಳಿಗಾಗಿ ಸರಿಯಾದ GEMINI_API_KEY ("AIza...") ಅನ್ನು .env ನಲ್ಲಿ ಸೇರಿಸಿ.`,
+    ml: `"${cleanTopic}" എന്നതിനെക്കുറിച്ച് ചോദിച്ചു. പൂർണ്ണ ലൈവ് AI ഉത്തരങ്ങൾക്കായി ശരിയായ GEMINI_API_KEY ("AIza...") .env-ൽ ചേർക്കുക.`,
+    bn: `আপনি "${cleanTopic}" সম্পর্কে জিজ্ঞাসা করেছেন। সম্পূর্ণ লাইভ AI উত্তরের জন্য সঠিক GEMINI_API_KEY ("AIza...") .env-এ যোগ করুন।`,
   }[lang];
 
   return {

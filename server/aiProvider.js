@@ -74,7 +74,12 @@ export async function generateAiReply({ message, history = [], analysis, simpleM
           generationConfig: { temperature: 0.4, maxOutputTokens: 500 },
         }),
       });
-      if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`);
+      if (!res.ok) {
+        const hint = res.status === 401 || res.status === 403
+          ? ' (Check that GEMINI_API_KEY is a valid Google AI Studio key starting with "AIza...")'
+          : '';
+        throw new Error(`Gemini HTTP ${res.status}${hint}`);
+      }
       const data = await res.json();
       const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
       return { ...parseJsonReply(raw), mode: 'live', provider: 'gemini' };
@@ -158,7 +163,12 @@ export async function translateText({ text, targetLanguage }) {
           generationConfig: { temperature: 0.2, maxOutputTokens: 400 },
         }),
       });
-      if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`);
+      if (!res.ok) {
+        const hint = res.status === 401 || res.status === 403
+          ? ' (Check that GEMINI_API_KEY is a valid Google AI Studio key starting with "AIza...")'
+          : '';
+        throw new Error(`Gemini HTTP ${res.status}${hint}`);
+      }
       const data = await res.json();
       const translatedText = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
       return { translatedText, targetLanguage, mode: 'live', provider: 'gemini' };

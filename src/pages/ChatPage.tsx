@@ -35,6 +35,7 @@ export const ChatPage: React.FC = () => {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [rating, setRating] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -64,6 +65,7 @@ export const ChatPage: React.FC = () => {
     const text = (rawText ?? input).trim();
     if (!text || loading) return;
     setErrorMsg(null);
+    setInfoMsg(null);
     if (!rawText) setInput('');
     setLoading(true);
 
@@ -83,6 +85,7 @@ export const ChatPage: React.FC = () => {
       setMessages(res.conversation.messages);
       setContextState(res.contextSense);
       setResponseTimeMs(res.responseTimeMs);
+      if (res.warning) setInfoMsg(res.warning);
 
       if (res.contextSense.effectiveLanguage && res.contextSense.effectiveLanguage !== language) {
         setLanguage(res.contextSense.effectiveLanguage as LanguageCode);
@@ -278,6 +281,13 @@ export const ChatPage: React.FC = () => {
             )}
             <div ref={endRef} />
           </div>
+
+          {infoMsg && (
+            <div className="mx-5 mb-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200 flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              {infoMsg}
+            </div>
+          )}
 
           {errorMsg && (
             <div className="mx-5 mb-3 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-200 flex items-center gap-2">
